@@ -5,8 +5,9 @@ Two local LLMs debate any question over multiple rounds while a third model judg
 Ever wanted to watch two AI models argue about something they have no business
 having opinions on? Pick a question, give each side a model, and let them go at it:
 an opening statement, some rebuttals, and a closing argument. Then a third model
-steps in as judge, scores both sides and declares a winner. Nobody concedes, and
-there are no hard feelings, mostly because none of them have feelings.
+steps in as judge, scores both sides and declares a winner. They are told never to
+concede (some crack anyway), and there are no hard feelings, mostly because none of them
+have feelings.
 
 ## A taste of the action
 
@@ -24,7 +25,8 @@ there are no hard feelings, mostly because none of them have feelings.
 > **[JUDGE, llama2]** PRO: evidence 4, logic 4, rebuttal 4. CON: evidence 3, logic 3, rebuttal 3.
 > **Winner: PRO.**
 
-Team Cat takes it. The full transcripts are in [`transcripts/`](transcripts/).
+Team Cat takes it. (Quotes are excerpts, and the judge's scores are tidied up for reading.
+This one is `2026-11-25_00-08-54.md`.) The full transcripts are in [`transcripts/`](transcripts/).
 
 The models have their quirks. Qwen sometimes drifts into Chinese mid-sentence,
 then remembers it is supposed to be speaking English and carries on.
@@ -43,7 +45,19 @@ No env vars are needed: passing model names makes it use local Ollama automatica
 Each turn prints live as `[PRO r1]`, `[CON r1]` and so on, and the whole debate is saved
 to `transcripts/<timestamp>.md`.
 
-**Options**
+## Watch it in the arena
+
+Prefer ringside seats? Start the browser version and pick your fighters from a menu:
+
+```
+python ui.py
+```
+
+It finds your installed models, shows each turn live and announces the winner. No extra
+packages needed. There's a demo mode for trying it without any models.
+
+## Terminal options
+
 - `--pro` / `--con`: the position each side argues for (default `Yes` / `No`).
 - `--pro-model` / `--con-model` / `--judge-model`: which model plays each role. Run `ollama list`
   to see what you have. If you skip `--judge-model`, the CON model judges, which is a bit like

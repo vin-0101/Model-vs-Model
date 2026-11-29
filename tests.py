@@ -4,6 +4,7 @@ import tempfile
 from pathlib import Path
 
 import debate
+import ui
 
 T = [  # a tiny hand-made transcript: PRO r1, CON r1, PRO r2, then a judge entry
     {"speaker": "PRO", "round": 1, "stage": "Opening", "text": "p1"},
@@ -66,6 +67,34 @@ def test_missing_env_raises_clean_error():
         assert "missing env vars" in str(e)
     finally:
         os.environ.update({k: v for k, v in saved.items() if v})
+
+
+def test_ui_verdict_parsing():
+    assert ui.parse_winner("Winner: CON (dog)") == "CON"
+    assert ui.parse_winner("**Winner:** PRO") == "PRO"
+    assert ui.parse_winner("I declare that the PRO wins this debate.") == "PRO"
+    assert ui.parse_winner("Winner: <PRO or CON>") is None  # judge echoed the template
+    assert ui.parse_winner("Both sides were good.") is None
+    good = "PRO: evidence <4>, logic <4>, rebuttal <4>\nCON: evidence <3>, logic 3.5, rebuttal 3/5"
+    assert ui.parse_scores(good) == {"PRO": [4, 4, 4], "CON": [3, 3.5, 3]}
+    for fake in ("X", "10", "5.5"):
+        assert ui.parse_scores(good.replace("<4>", fake)) is None, fake
+    assert ui.parse_scores("PRO: evidence 4, logic 4, rebuttal 4") is None  # CON missing
+
+
+def test_ui_events_and_config():
+    base = {"topic": "T?", "pro": "A", "con": "B", "rounds": 2, "demo": True}
+    events = []
+    ui.run(ui.read_config(base), events.append)
+    assert [e["type"] for e in events] == ["thinking", "turn"] * 5 + ["done"]
+    assert [e["speaker"] for e in events if e["type"] == "turn"] == ["PRO", "CON"] * 2 + ["JUDGE"]
+    assert events[-1]["winner"] == "PRO" and events[-1]["file"] is None  # demo saves nothing
+    for bad in ({"rounds": 99}, {"rounds": True}, {"topic": " "}, {"demo": False}):
+        try:
+            ui.read_config({**base, **bad})
+        except ValueError:
+            continue
+        assert False, f"accepted {bad}"
 
 
 if __name__ == "__main__":

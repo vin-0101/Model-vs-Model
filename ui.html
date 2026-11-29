@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ModelvsModel Arena</title><link rel="icon" href="data:,">
+<style>
+:root{--bg:#17110f;--panel:#241a17;--line:#49362f;--ink:#fbeedd;--dim:#bda592;--pro:#ffb52e;--con:#3fd0c9;--judge:#f3e3c3;--bad:#ff8a75}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;color:var(--ink);font:17px/1.55 "Trebuchet MS",sans-serif;background:
+ radial-gradient(60% 520px at 12% 0,#ffb52e2b,transparent),radial-gradient(60% 520px at 88% 0,#3fd0c926,transparent),var(--bg)}
+main{max-width:1060px;margin:auto;padding:28px 20px 80px}
+h1,h2,.vs,.name,.stage,button{font-family:Impact,"Arial Narrow",sans-serif;font-weight:400;text-transform:uppercase;letter-spacing:.02em}
+h1{font-size:clamp(46px,9vw,104px);line-height:.95;text-align:center;margin:0 0 28px}
+h1 b{font-weight:400;color:var(--pro)}
+h1 i{font-style:normal;color:var(--con)}
+h1 span{font-size:.42em;vertical-align:middle;margin:0 .25em}
+label{display:block;color:var(--dim);font-size:14px;margin-bottom:12px}
+input,select{display:block;width:100%;margin-top:4px;padding:11px 12px;font:inherit;color:var(--ink);background:#120d0b;border:1px solid var(--line);border-radius:4px}
+input[type=checkbox]{display:inline;width:18px;height:18px;margin:0 8px 0 0;vertical-align:middle;accent-color:var(--pro)}
+:focus-visible{outline:3px solid var(--judge);outline-offset:2px}
+#topic{font-size:22px}
+button{padding:11px 22px;font-size:20px;border:0;border-radius:4px;cursor:pointer;background:var(--line);color:var(--ink)}
+button.go{background:var(--pro);color:#1d1000;font-size:28px}
+.ring{display:grid;grid-template-columns:1fr 70px 1fr;align-items:center;margin:8px 0 14px}
+.corner{background:var(--panel);padding:20px;border-top:6px solid var(--c);border-radius:4px;min-width:0;transition:box-shadow .3s,opacity .3s}
+.P{--c:var(--pro)}
+.C{--c:var(--con)}
+.J{--c:var(--judge)}
+.vs{text-align:center;font-size:40px}
+.name{font-size:clamp(22px,4vw,40px);line-height:1.1;color:var(--c);overflow-wrap:anywhere}
+.small{font-size:14px;color:var(--dim);overflow-wrap:anywhere}
+.row{display:flex;gap:16px;align-items:end;flex-wrap:wrap}
+.row label{flex:1 1 140px}
+.row .check{flex:2 1 220px;padding-bottom:11px}
+.actions{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:10px}
+#msg{color:var(--bad);text-align:center;min-height:1.6em;margin:12px 0}
+#board{position:sticky;top:0;z-index:2;background:var(--bg);padding-top:12px}
+#board h2{font-size:clamp(22px,4vw,36px);line-height:1.15;text-align:center;margin:0 0 12px;overflow-wrap:anywhere}
+#board .corner{padding:12px 18px}
+.corner.live{box-shadow:0 0 0 2px var(--c),0 0 38px -8px var(--c)}
+.corner.lost{opacity:.45}
+#now{text-align:center;color:var(--judge);padding:6px 0 10px;margin:0;min-height:2.6em}
+.stage{text-align:center;font-size:24px;color:var(--dim);margin:26px 0 10px}
+.say{width:min(720px,88%);padding:14px 20px;margin:0 0 14px;background:var(--panel);border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere}
+.say.P{border-left:5px solid var(--c)}
+.say.C{border-right:5px solid var(--c);margin-left:auto}
+.say.J{width:100%;border-top:5px solid var(--c)}
+.say b{display:block;color:var(--c);font-size:14px}
+.typing::after{content:"\258c";color:var(--c);animation:blink .8s steps(2) infinite}
+#result{text-align:center;margin-top:30px}
+#result h2{font-size:clamp(38px,8vw,88px);line-height:1;margin:0;color:var(--c);overflow-wrap:anywhere}
+#result.pop h2{animation:stamp .45s cubic-bezier(.2,1.6,.4,1)}
+table{margin:20px auto;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:6px 16px;border-bottom:1px solid var(--line)}
+th{font-weight:400;color:var(--dim)}
+#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
+@keyframes blink{50%{opacity:0}}
+@keyframes stamp{from{transform:scale(2.2) rotate(-7deg);opacity:0}}
+@media(max-width:640px){
+ .ring{grid-template-columns:1fr 34px 1fr}
+ .vs{font-size:22px}
+ .corner,#board .corner{padding:10px}
+ #setup .ring{grid-template-columns:1fr}
+ .say{width:96%}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<form id="setup">
+ <h1><b>Model</b><span>vs</span><i>Model</i></h1>
+ <label>The question<input id="topic" maxlength="300" required></label>
+ <div class="ring">
+  <div class="corner P"><label>Argues for<input id="pro" maxlength="300" required></label>
+   <label>Model, speaks first<select id="PRO"></select></label></div>
+  <div class="vs">VS</div>
+  <div class="corner C"><label>Argues for<input id="con" maxlength="300" required></label>
+   <label>Model, speaks second<select id="CON"></select></label></div>
+ </div>
+ <div class="row">
+  <label>Judge<select id="JUDGE"></select></label>
+  <label>Rounds<select id="rounds"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+  <label class="check"><input type="checkbox" id="demo">Demo mode (fake replies, nothing saved)</label>
+ </div>
+ <p class="small" id="bias" hidden>The judge is also debating, so it may favour its own side.</p>
+ <div class="actions"><button class="go">Start debate</button>
+  <button type="button" id="dice">Random matchup</button><button type="button" id="swap">Swap models</button></div>
+</form>
+<section id="arena" hidden>
+ <div id="board"><h2 id="q"></h2>
+  <div class="ring"><div class="corner P" id="cP"><div class="name" id="nP"></div><div class="small" id="mP"></div></div>
+  <div class="vs">VS</div>
+  <div class="corner C" id="cC"><div class="name" id="nC"></div><div class="small" id="mC"></div></div></div>
+  <p id="now" role="status"></p></div>
+ <div id="log"></div><div id="result" hidden></div>
+ <div class="actions"><button type="button" id="skip">Skip typing</button><button type="button" id="stop">Stop</button>
+  <button type="button" id="back" hidden>New debate</button></div>
+</section>
+<p id="msg" role="alert"></p>
+</main><canvas id="fx" aria-hidden="true"></canvas>
+<script>
+const $ = id => document.getElementById(id), sleep = ms => new Promise(r => setTimeout(r, ms));
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const key = s => s[0];  // PRO -> P, CON -> C, JUDGE -> J
+const MATCHUPS = [
+  ["Which animal is better, a cat or a dog?", "cat", "dog"],
+  ["Does pineapple belong on pizza?", "Yes, pile it on", "No, never"],
+  ["Tabs or spaces?", "Tabs", "Spaces"],
+  ["Is a hot dog a sandwich?", "It is a sandwich", "It is not a sandwich"],
+  ["Would you rather fight one horse-sized duck or a hundred duck-sized horses?", "One giant duck", "A hundred tiny horses"],
+  ["Is it better to be a morning person or a night owl?", "Morning person", "Night owl"],
+  ["Should time travel to the past be legal?", "Legal", "Illegal"],
+];
+let models = [], ctl = null, fast = false, stick = true;
+
+// All model text goes through textContent, so a model can never inject HTML into the page.
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function bias() {
+  $("bias").hidden = $("demo").checked || !$("JUDGE").value || ![$("PRO").value, $("CON").value].includes($("JUDGE").value);
+}
+function setQuestion(m) { [$("topic").value, $("pro").value, $("con").value] = m; }
+
+// Follow the newest text unless the reader scrolls away; scrolling back to the bottom resumes.
+addEventListener("wheel", () => stick = false, {passive: true});
+addEventListener("touchmove", () => stick = false, {passive: true});
+addEventListener("scroll", () => { if (innerHeight + scrollY > document.body.scrollHeight - 60) stick = true; }, {passive: true});
+const follow = () => { if (stick) scrollTo(0, document.body.scrollHeight); };
+
+async function loadModels() {
+  try {
+    const r = await fetch("/models"), d = await r.json();
+    if (!r.ok) throw Error(d.error);
+    models = d.models;
+    if (!models.length) throw Error("No models installed. Try: ollama pull llama3.1");
+    for (const [i, id] of ["PRO", "CON", "JUDGE"].entries()) {
+      $(id).replaceChildren(...models.map(m => { const o = el("option", "", m); o.value = m; return o; }));
+      const want = ["qwen2.5:7b", "llama3.1:latest", "llama2:latest"][i];
+      $(id).value = models.includes(want) ? want : models[i % models.length];
+    }
+    bias();
+  } catch (e) { $("msg").textContent = e.message + " You can still use demo mode."; }
+}
+
+function live(s) {
+  $("cP").classList.toggle("live", s === "PRO");
+  $("cC").classList.toggle("live", s === "CON");
+}
+
+async function speak(ev) {
+  if (ev.speaker === "PRO") $("log").append(el("div", "stage", `Round ${ev.round}: ${ev.stage}`));
+  if (ev.speaker === "JUDGE") $("log").append(el("div", "stage", "The verdict"));
+  const box = el("div", `say ${key(ev.speaker)} typing`), body = el("span");
+  box.append(el("b", "", `${ev.speaker} (${ev.model})`), body);
+  $("log").append(box);
+  const chars = [...ev.text], signal = ctl.signal;
+  for (let i = 0; i < chars.length && !fast && !calm && !signal.aborted; i += 3) {
+    body.textContent = chars.slice(0, i).join("");
+    follow();
+    await sleep(16);
+  }
+  body.textContent = ev.text;
+  box.classList.remove("typing");
+  follow();
+}
+
+function confetti(color) {
+  if (calm) return;
+  const c = $("fx"), g = c.getContext("2d");
+  c.width = innerWidth; c.height = innerHeight;
+  const bits = Array.from({length: 140}, () => ({x: c.width / 2, y: c.height * .55, a: (Math.random() - .5) * 22,
+    b: -Math.random() * 20 - 5, s: Math.random() * 8 + 4, k: Math.random() * 6, col: Math.random() < .7 ? color : "#fbeedd"}));
+  let n = 0;
+  (function draw() {
+    g.clearRect(0, 0, c.width, c.height);
+    if (n++ > 130) return;
+    for (const p of bits) {
+      p.x += p.a; p.y += p.b; p.b += .55; p.a *= .985;
+      g.save(); g.translate(p.x, p.y); g.rotate(p.k + n / 9);
+      g.fillStyle = p.col; g.fillRect(0, 0, p.s, p.s * .6); g.restore();
+    }
+    requestAnimationFrame(draw);
+  })();
+}
+
+function finish(ev, cfg) {
+  const r = $("result");
+  r.replaceChildren(); r.hidden = false;
+  r.className = "pop " + (ev.winner ? key(ev.winner) : "J");
+  r.append(el("h2", "", ev.winner ? `Winner: ${cfg[ev.winner.toLowerCase()]}` : "No clear winner"));
+  r.append(el("p", "small", ev.winner ? `Argued by ${cfg.demo ? "demo" : cfg.models[ev.winner]}`
+    : "The judge didn't clearly name one. Read its verdict above."));
+  if (ev.scores) {
+    const t = el("table"), head = el("tr");
+    ["", "Evidence", "Logic", "Rebuttal"].forEach(h => head.append(el("th", "", h)));
+    t.append(head);
+    for (const s of ["PRO", "CON"]) {
+      const tr = el("tr");
+      tr.append(el("th", "", s), ...ev.scores[s].map(n => el("td", "", n)));
+      t.append(tr);
+    }
+    r.append(t);
+  }
+  if (ev.winner) {
+    $(ev.winner === "PRO" ? "cC" : "cP").classList.add("lost");
+    confetti(getComputedStyle(r).getPropertyValue("--c"));
+  }
+  r.append(el("p", "small", ev.file ? `Saved to transcripts/${ev.file}` : "Demo debate, not saved"));
+}
+
+async function start(cfg) {
+  ctl = new AbortController(); fast = false; stick = true;
+  $("msg").textContent = "";
+  $("setup").hidden = true; $("arena").hidden = false;
+  $("log").replaceChildren(); $("result").hidden = true;
+  $("cP").classList.remove("lost"); $("cC").classList.remove("lost");
+  $("stop").hidden = $("skip").hidden = false; $("back").hidden = true;
+  $("q").textContent = cfg.topic; $("nP").textContent = cfg.pro; $("nC").textContent = cfg.con;
+  $("mP").textContent = cfg.demo ? "demo" : cfg.models.PRO;
+  $("mC").textContent = cfg.demo ? "demo" : cfg.models.CON;
+  $("now").textContent = "Starting";
+  scrollTo(0, 0);
+  let ended = false;
+  const handle = async ev => {
+    if (ev.type === "thinking") {
+      live(ev.speaker);
+      $("now").textContent = ev.speaker === "JUDGE" ? `${ev.model} is deciding the winner...` : `${ev.model} is thinking...`;
+    }
+    if (ev.type === "turn") { $("now").textContent = `${ev.model} has the floor`; await speak(ev); }
+    if (ev.type === "done") { ended = true; finish(ev, cfg); }
+    if (ev.type === "error") { ended = true; $("msg").textContent = ev.text; }
+  };
+  try {
+    const r = await fetch("/debate", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(cfg), signal: ctl.signal});
+    if (!r.ok) throw Error((await r.json()).error);
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, {stream: true});
+      const lines = buf.split("\n");
+      buf = lines.pop();
+      for (const l of lines) if (l && !ctl.signal.aborted) await handle(JSON.parse(l));
+    }
+    if (ctl.signal.aborted) throw Error("stopped");
+    if (!ended) throw Error("The connection ended early. Check the terminal running ui.py.");
+  } catch (e) {
+    $("msg").textContent = !ctl.signal.aborted ? e.message
+      : "Debate stopped. The current turn may take a few seconds to finish in the background.";
+  }
+  live(""); $("now").textContent = "";
+  $("stop").hidden = $("skip").hidden = true; $("back").hidden = false;
+  follow();
+}
+
+$("setup").onsubmit = e => {
+  e.preventDefault();
+  start({topic: $("topic").value, pro: $("pro").value, con: $("con").value, rounds: +$("rounds").value,
+    demo: $("demo").checked, models: {PRO: $("PRO").value, CON: $("CON").value, JUDGE: $("JUDGE").value}});
+};
+$("stop").onclick = () => ctl.abort();
+$("skip").onclick = () => { fast = true; };
+$("back").onclick = () => { $("arena").hidden = true; $("setup").hidden = false; $("msg").textContent = ""; scrollTo(0, 0); };
+$("swap").onclick = () => { [$("PRO").value, $("CON").value] = [$("CON").value, $("PRO").value]; bias(); };
+$("dice").onclick = () => {
+  setQuestion(MATCHUPS[Math.floor(Math.random() * MATCHUPS.length)]);
+  const pool = [...models].sort(() => Math.random() - .5);
+  if (pool.length > 1) { $("PRO").value = pool[0]; $("CON").value = pool[1]; $("JUDGE").value = pool[2] || pool[1]; }
+  bias();
+};
+for (const id of ["PRO", "CON", "JUDGE", "demo"]) $(id).onchange = bias;
+setQuestion(MATCHUPS[0]);
+loadModels();
+</script></body></html>

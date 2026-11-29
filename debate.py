@@ -135,9 +135,19 @@ def save(topic, pro, con, transcript, out_dir="transcripts", name=None):
     return path
 
 
+def show_color(line):
+    """print(), with PRO yellow, CON cyan and JUDGE magenta (plain when piped or NO_COLOR is set)."""
+    code = next((c for tag, c in (("\n[PRO", 33), ("\n[CON", 36), ("\n[JUDGE", 35)) if line.startswith(tag)), None)
+    if code and sys.stdout.isatty() and not os.environ.get("NO_COLOR"):
+        tag, text = line.split("]", 1)
+        line = f"\033[1;{code}m{tag}]\033[0m{text}"
+    print(line)
+
+
 def main(argv=None):
     global MOCK
     sys.stdout.reconfigure(errors="replace")  # don't crash on odd characters in a Windows console
+    os.system("")  # switches on ANSI colors in older Windows consoles
     p = argparse.ArgumentParser(description="ModelvsModel: two LLM agents debate; a third judges.")
     p.add_argument("topic", help='e.g. "Should I learn Rust or Go first?"')
     p.add_argument("--pro", default="Yes", help="position the PRO agent argues for")
@@ -163,7 +173,7 @@ def main(argv=None):
           f"CON={args.con} [{args.con_model or 'default'}]  JUDGE=[{judge or 'default'}]  rounds={args.rounds}")
     try:
         models = {"PRO": args.pro_model, "CON": args.con_model, "JUDGE": judge}
-        transcript = debate(args.topic, args.pro, args.con, args.rounds, models=models)
+        transcript = debate(args.topic, args.pro, args.con, args.rounds, show=show_color, models=models)
         path = save(args.topic, args.pro, args.con, transcript)
     except LLMError as e:
         sys.exit(f"Error: {e}")
