@@ -47,6 +47,7 @@ button.go{background:var(--pro);color:#1d1000;font-size:28px}
 .say.J{width:100%;border-top:5px solid var(--c)}
 .say b{display:block;color:var(--c);font-size:14px}
 .typing::after{content:"\258c";color:var(--c);animation:blink .8s steps(2) infinite}
+.note{color:var(--bad);font-size:14px;margin:8px 0 0}
 #result{text-align:center;margin-top:30px}
 #result h2{font-size:clamp(38px,8vw,88px);line-height:1;margin:0;color:var(--c);overflow-wrap:anywhere}
 #result.pop h2{animation:stamp .45s cubic-bezier(.2,1.6,.4,1)}
@@ -163,6 +164,7 @@ async function speak(ev) {
   }
   body.textContent = ev.text;
   box.classList.remove("typing");
+  if (ev.note) box.append(el("div", "note", ev.note));
   follow();
 }
 
@@ -203,6 +205,7 @@ function finish(ev, cfg) {
     }
     r.append(t);
   }
+  if (ev.note) r.append(el("p", "note", ev.note));
   if (ev.winner) {
     $(ev.winner === "PRO" ? "cC" : "cP").classList.add("lost");
     confetti(getComputedStyle(r).getPropertyValue("--c"));

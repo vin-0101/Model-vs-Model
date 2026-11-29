@@ -1,6 +1,7 @@
 """ModelvsModel: two LLM debaters (PRO, CON) and an LLM judge, run by a plain-Python orchestrator."""
 import argparse
 import os
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -12,7 +13,29 @@ class LLMError(Exception):
     """Any failure talking to the model. main() turns it into a one-line message + non-zero exit."""
 
 
+CHINESE = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
+
+
+def drifted(text, system):
+    """True if a reply contains Chinese the setup didn't (a Chinese question may be quoted freely)."""
+    return bool(CHINESE.search(text)) and not CHINESE.search(system)
+
+
+def language_note(text, system=""):
+    return "Language slip: part of this reply is in Chinese." if drifted(text, system) else None
+
+
 def llm(system, messages, max_tokens, model=None):
+    # WHY check in code: prompts can only ASK for English; code can verify it. Retry exactly once,
+    # because the retry can drift too. A bad second reply is kept, and the display code flags it.
+    text = call_model(system, messages, max_tokens, model)
+    if drifted(text, system):
+        reminder = {"role": "user", "content": "Your reply must be entirely in English. Give your full answer again in English."}
+        text = call_model(system, messages + [reminder], max_tokens, model)
+    return text
+
+
+def call_model(system, messages, max_tokens, model=None):
     # WHY one thin wrapper: every agent calls the model through here, so changing provider,
     # adding retries or logging is a one-function edit. It is STATELESS: the model sees exactly
     # `system` + `messages` on this call and remembers nothing from earlier calls.
@@ -123,6 +146,35 @@ def debate(topic, pro, con, rounds, ask=llm, show=print, models=None):
     return transcript
 
 
+def parse_winner(verdict):
+    """'PRO', 'CON', or None when the judge is unclear (small models often ignore the format)."""
+    labeled = re.findall(r"winner\W*(?:is\s+)?(?:the\s+)?(PRO|CON)\b(?!\W*(?:or|and)\b)", verdict, re.I)
+    found = {s.upper() for s in labeled or re.findall(r"\b(PRO|CON)(?: side)? wins\b", verdict, re.I)}
+    return found.pop() if len(found) == 1 else None
+
+
+def parse_scores(verdict):
+    """{'PRO': [evidence, logic, rebuttal], 'CON': [...]}, or None unless all six are really there."""
+    num = r"\W*([0-9]+(?:\.[0-9]+)?)"
+    scores = {}
+    for side in ("PRO", "CON"):
+        m = re.search(rf"\b{side}\W*evidence{num}[^\n]*?logic{num}[^\n]*?rebuttal(?: quality)?{num}", verdict, re.I)
+        if not m or not all(1 <= float(x) <= 5 for x in m.groups()):
+            return None
+        scores[side] = [float(x) for x in m.groups()]
+    return scores
+
+
+def score_note(verdict):
+    """A warning when the judge's own score totals favour the side it did NOT pick, else None."""
+    winner, scores = parse_winner(verdict), parse_scores(verdict)
+    if not winner or not scores:
+        return None
+    other = "CON" if winner == "PRO" else "PRO"
+    a, b = sum(scores[winner]), sum(scores[other])
+    return f"The judge's scores favour the other side ({other} {b:g}, {winner} {a:g})." if b > a else None
+
+
 def save(topic, pro, con, transcript, out_dir="transcripts", name=None):
     path = Path(out_dir) / f"{name or datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -131,6 +183,9 @@ def save(topic, pro, con, transcript, out_dir="transcripts", name=None):
         head = "Judge verdict" if t["speaker"] == "JUDGE" else f"{t['speaker']} r{t['round']} ({t['stage']})"
         model = f" [{t['model']}]" if t.get("model") else ""
         lines += [f"## {head}{model}", "", t["text"], ""]
+        note = language_note(t["text"], f"{topic} {pro} {con}")
+        notes = [note, score_note(t["text"]) if t["speaker"] == "JUDGE" else None]
+        lines += [x for n in notes if n for x in (f"> **Note:** {n}", "")]
     path.write_text("\n".join(lines), encoding="utf-8")
     return path
 
@@ -181,6 +236,13 @@ def main(argv=None):
         sys.exit(f"Error: could not write transcript: {e}")
     except KeyboardInterrupt:
         sys.exit("Interrupted.")
+    for t in transcript:
+        note = language_note(t["text"], f"{args.topic} {args.pro} {args.con}")
+        if note:
+            print(f"\n[NOTE {t['speaker']} r{t['round']}] {note}")
+    note = score_note(transcript[-1]["text"])
+    if note:
+        print(f"\n[NOTE] {note}")
     print(f"\nTranscript saved to {path}")
 
 

@@ -70,16 +70,16 @@ def test_missing_env_raises_clean_error():
 
 
 def test_ui_verdict_parsing():
-    assert ui.parse_winner("Winner: CON (dog)") == "CON"
-    assert ui.parse_winner("**Winner:** PRO") == "PRO"
-    assert ui.parse_winner("I declare that the PRO wins this debate.") == "PRO"
-    assert ui.parse_winner("Winner: <PRO or CON>") is None  # judge echoed the template
-    assert ui.parse_winner("Both sides were good.") is None
+    assert debate.parse_winner("Winner: CON (dog)") == "CON"
+    assert debate.parse_winner("**Winner:** PRO") == "PRO"
+    assert debate.parse_winner("I declare that the PRO wins this debate.") == "PRO"
+    assert debate.parse_winner("Winner: <PRO or CON>") is None  # judge echoed the template
+    assert debate.parse_winner("Both sides were good.") is None
     good = "PRO: evidence <4>, logic <4>, rebuttal <4>\nCON: evidence <3>, logic 3.5, rebuttal 3/5"
-    assert ui.parse_scores(good) == {"PRO": [4, 4, 4], "CON": [3, 3.5, 3]}
+    assert debate.parse_scores(good) == {"PRO": [4, 4, 4], "CON": [3, 3.5, 3]}
     for fake in ("X", "10", "5.5"):
-        assert ui.parse_scores(good.replace("<4>", fake)) is None, fake
-    assert ui.parse_scores("PRO: evidence 4, logic 4, rebuttal 4") is None  # CON missing
+        assert debate.parse_scores(good.replace("<4>", fake)) is None, fake
+    assert debate.parse_scores("PRO: evidence 4, logic 4, rebuttal 4") is None  # CON missing
 
 
 def test_ui_events_and_config():
@@ -95,6 +95,61 @@ def test_ui_events_and_config():
         except ValueError:
             continue
         assert False, f"accepted {bad}"
+
+
+def verdict(pro, con, winner):
+    row = "{}: evidence {}, logic {}, rebuttal {}"
+    return f"{row.format('PRO', *pro)}\n{row.format('CON', *con)}\nWinner: {winner}"
+
+
+def test_score_note():
+    real = verdict(("<4>", "<3>", "<4>"), ("<4>", "<4>", "<4>"), "PRO")  # from the 2026-11-29 debate
+    assert debate.score_note(real) == "The judge's scores favour the other side (CON 12, PRO 11)."
+    assert "PRO 12" in debate.score_note(verdict((4, 4, 4), (3, 3, 3), "CON"))
+    assert debate.score_note(verdict((4, 4, 4), (3, 3, 3), "PRO")) is None  # agrees
+    assert debate.score_note(verdict((3, 3, 3), (3, 3, 3), "PRO")) is None  # a tie contradicts nothing
+    assert debate.score_note("Winner: PRO") is None  # no readable scores
+
+
+def test_chinese_retry():
+    original = debate.call_model
+
+    def run(replies, system="sys"):
+        calls, left = [], list(replies)
+
+        def fake(system, messages, max_tokens, model=None):
+            calls.append((messages, model))
+            return left.pop(0)
+        debate.call_model = fake
+        try:
+            return debate.llm(system, [{"role": "user", "content": "go"}], 10, "m"), calls
+        finally:
+            debate.call_model = original
+
+    zh = "cats 狗"
+    assert run(["fine, café — ok"])[0].startswith("fine")  # accents and dashes don't trigger it
+    text, calls = run([zh, "clean"])
+    assert text == "clean" and len(calls) == 2
+    assert calls[1][1] == "m" and "English" in calls[1][0][-1]["content"]  # same model, with a reminder
+    text, calls = run([zh, zh])
+    assert text == zh and len(calls) == 2 and debate.language_note(text)  # gives up after one, flagged
+    assert len(run([zh], system="topic 猫")[1]) == 1  # Chinese question: leave it alone
+
+
+def test_notes_reach_transcript_and_ui():
+    bad = verdict((4, 3, 4), (4, 4, 4), "PRO")
+    t = [{"speaker": "PRO", "round": 1, "stage": "Opening", "text": "猫"},
+         {"speaker": "JUDGE", "round": 1, "stage": "Verdict", "text": bad}]
+    with tempfile.TemporaryDirectory() as d:
+        body = debate.save("T?", "A", "B", t, out_dir=d).read_text(encoding="utf-8")
+    assert "Language slip" in body and "favour the other side" in body
+    original, events = debate.mock_reply, []
+    debate.mock_reply = lambda system, messages: bad if "JUDGE" in system else "猫"
+    try:
+        ui.run(ui.read_config({"topic": "T?", "pro": "A", "con": "B", "rounds": 1, "demo": True}), events.append)
+    finally:
+        debate.mock_reply = original
+    assert "Language slip" in events[1]["note"] and "favour" in events[-1]["note"]
 
 
 if __name__ == "__main__":

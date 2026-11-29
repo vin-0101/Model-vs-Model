@@ -30,6 +30,8 @@ This one is `2026-11-25_00-08-54.md`.) The full transcripts are in [`transcripts
 
 The models have their quirks. Qwen sometimes drifts into Chinese mid-sentence,
 then remembers it is supposed to be speaking English and carries on.
+The code asks it to try again once, and adds a note if that doesn't help. It also
+adds a note when the judge's scores favour the side it didn't pick.
 
 ## Quick start (two local Ollama models)
 

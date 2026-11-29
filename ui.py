@@ -5,7 +5,6 @@ Standard library only. The debate itself is still debate.debate(); this file jus
 import argparse
 import json
 import os
-import re
 import threading
 import time
 import urllib.request
@@ -19,25 +18,6 @@ HERE = Path(__file__).resolve().parent
 LOCK = threading.Lock()  # one debate at a time: local models share one GPU
 
 
-def parse_winner(verdict):
-    """'PRO', 'CON', or None when the judge is unclear (small models often ignore the format)."""
-    labeled = re.findall(r"winner\W*(?:is\s+)?(?:the\s+)?(PRO|CON)\b(?!\W*(?:or|and)\b)", verdict, re.I)
-    found = {s.upper() for s in labeled or re.findall(r"\b(PRO|CON)(?: side)? wins\b", verdict, re.I)}
-    return found.pop() if len(found) == 1 else None
-
-
-def parse_scores(verdict):
-    """{'PRO': [evidence, logic, rebuttal], 'CON': [...]}, or None unless all six are really there."""
-    num = r"\W*([0-9]+(?:\.[0-9]+)?)"
-    scores = {}
-    for side in ("PRO", "CON"):
-        m = re.search(rf"\b{side}\W*evidence{num}[^\n]*?logic{num}[^\n]*?rebuttal(?: quality)?{num}", verdict, re.I)
-        if not m or not all(1 <= float(x) <= 5 for x in m.groups()):
-            return None
-        scores[side] = [float(x) for x in m.groups()]
-    return scores
-
-
 def watch(order, models, send, ask):
     # WHY wrap ask(): the orchestrator already calls ask() once per turn in a fixed order, so the
     # UI can announce "X is thinking" and "X said" from the outside, without changing debate().
@@ -48,7 +28,7 @@ def watch(order, models, send, ask):
         info = {"speaker": speaker, "round": r, "stage": stage, "model": models[speaker]}
         send({"type": "thinking", **info})  # raises if the browser left, which ends the debate
         text = ask(system, messages, max_tokens, model)
-        send({"type": "turn", **info, "text": text})
+        send({"type": "turn", **info, "text": text, "note": debate.language_note(text, system)})
         return text
     return watched
 
@@ -66,7 +46,8 @@ def run(cfg, send):
     t = debate.debate(cfg["topic"], cfg["pro"], cfg["con"], rounds, ask=ask, show=lambda *_: None, models=models)
     path = None if demo else debate.save(cfg["topic"], cfg["pro"], cfg["con"], t, out_dir=HERE / "transcripts")
     verdict = t[-1]["text"]
-    send({"type": "done", "winner": parse_winner(verdict), "scores": parse_scores(verdict),
+    send({"type": "done", "winner": debate.parse_winner(verdict), "scores": debate.parse_scores(verdict),
+          "note": debate.score_note(verdict),
           "file": path.name if path else None})
 
 
