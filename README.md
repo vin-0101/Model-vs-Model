@@ -30,13 +30,32 @@ This one is `2026-11-25_00-08-54.md`.) The full transcripts are in [`transcripts
 
 The models have their quirks. Qwen sometimes drifts into Chinese mid-sentence,
 then remembers it is supposed to be speaking English and carries on.
-The code asks it to try again once, and adds a note if that doesn't help. It also
-adds a note when the judge's scores favour the side it didn't pick.
+
+## Keeping them honest
+
+Small models are enthusiastic debaters and terrible rule followers, so there is a referee:
+
+- **Arguing for the wrong team:** now and then a debater makes a passionate case for its opponent.
+  A checker model asks which side each speech supports, and asks again with the options swapped
+  if the answer looks wrong. Only two "other side" answers get a speech rejected. The debater gets
+  one retry, and nobody else ever sees the rejected draft.
+- **Wandering out of English:** a reply containing Chinese gets one retry too. This is skipped
+  when your own question or sides contain Chinese.
+- **Creative accounting:** sometimes the judge scores one side higher and crowns the other.
+  You get a note when that happens, as long as its scores can be read.
+
+A successful wrong-side retry gets a note, and so does any problem that survives its retry. Notes
+show up in the arena, the terminal and the saved transcript, but the models never see them.
+
+The referee is fallible. In a small test with `llama3.1` as checker, it raised no false alarms on
+24 speeches and spotted 22 of 24 when the assigned sides were flipped. Transcripts are unedited AI
+output apart from the rejected drafts, and nobody fact-checks them. When a model says "studies
+show", assume it has not read any.
 
 ## Quick start (two local Ollama models)
 
-You need [Ollama](https://ollama.com) running and a couple of models pulled
-(`ollama pull qwen2.5:7b`, `ollama pull llama3.1`, and so on).
+You need [Ollama](https://ollama.com) running and the models pulled. For the example below:
+`ollama pull qwen2.5:7b`, `ollama pull llama3.1` and `ollama pull llama2`.
 
 ```
 pip install -r requirements.txt
@@ -55,18 +74,20 @@ Prefer ringside seats? Start the browser version and pick your fighters from a m
 python ui.py
 ```
 
-It finds your installed models, shows each turn live and announces the winner. No extra
-packages needed. There's a demo mode for trying it without any models.
+It finds your installed models, shows each turn live and announces the winner. You can
+also pick the judge and the side checker (or turn the checker off), roll a random matchup, swap
+the models, skip the typing or stop early. It needs no packages beyond `requirements.txt`, only
+accepts connections from your own computer, and has a demo mode that needs no models at all.
 
 ## Terminal options
 
 - `--pro` / `--con`: the position each side argues for (default `Yes` / `No`).
 - `--pro-model` / `--con-model` / `--judge-model`: which model plays each role. Run `ollama list`
-  to see what you have. If you skip `--judge-model`, the CON model judges, which is a bit like
-  letting a player referee their own match.
-- `--check-model`: a model that checks each debater is arguing its own side (default `llama3.1`,
-  or `LLM_MODEL` if set; `off` to skip). Clear offenders get one do-over. It makes debates slower,
-  and it is a model too, so it can be wrong.
+  to see what you have. If you skip `--judge-model`, it uses `LLM_MODEL` if set, otherwise the
+  CON model, which is a bit like letting a player referee their own match.
+- `--check-model`: the model that checks each debater argues its own side (default: `LLM_MODEL`
+  if set, otherwise `llama3.1`; `off` to skip). It adds 1-2 model calls per turn, and up to 3 more
+  when a speech is rejected. Short, distinct side names like "Men" and "Women" work best.
 - `--rounds N`: how many rounds (default 3). Round 1 is the Opening, the last is the Closing,
   and everything in between is a Rebuttal.
 - `--mock`: canned fake replies with no models called, handy for testing.
@@ -108,15 +129,20 @@ ordinary Python with no LLM in it. A `for` loop decides that PRO speaks, then CO
 round after round, and then the Judge speaks. No model ever chooses who talks next,
 so the flow is deterministic and testable, and a model can't derail it.
 
+The **side checker** doesn't change that. It only gives an opinion on a speech, and Python decides
+what to do with it: accept the speech, or ask the same debater once more.
+
 Every **LLM call is stateless**: the model remembers nothing between calls. Before each
 turn, `render(transcript, me)` rebuilds the whole conversation from one shared transcript,
 as seen by that speaker. The speaker's own past turns become `assistant` messages
 ("what I said"), and the opponent's turns become `user` messages ("what was said to me").
 The same transcript therefore renders mirror-imaged for PRO and CON.
 
-Personas (debater rules, judge rubric) live only in system prompts, and every model call
-goes through one thin wrapper, `llm(system, messages, max_tokens, model)`. Changing
-provider, or adding retries or logging, means editing a single function.
+Personas (debater rules, judge and checker instructions) live in system prompts. Each turn's message
+repeats the side, language and length, because small models forget. Every model call
+goes through one thin wrapper, `llm(system, messages, max_tokens, model)`. The
+Chinese check lives there, so it covers every agent. The actual request is made in `call_model()`,
+so changing provider means editing a single function.
 
 No agent frameworks are used: it's plain Python plus the `openai` client library, which
 also talks to Ollama. Run the tests with `python tests.py`.
