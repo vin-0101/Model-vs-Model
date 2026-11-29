@@ -136,20 +136,68 @@ def test_chinese_retry():
     assert len(run([zh], system="topic 猫")[1]) == 1  # Chinese question: leave it alone
 
 
+def side_check_run(answers):
+    """One debater turn plus a scripted checker. Returns (text, notes, number of drafts)."""
+    drafts, left = [], list(answers)
+
+    def ask(system, messages, max_tokens, model=None):
+        if system == debate.CHECK_SYSTEM:
+            assert model == "chk"
+            reply = left.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return f"Because.\nANSWER: {reply}"
+        drafts.append(messages)
+        return f"draft {len(drafts)}"
+    text, notes = debate.take_turn(ask, "sys", [], "T?", "Men", "Women", {"CHECK": "chk"}, "PRO", lambda kind: None)
+    assert not left, "unused checker answers"
+    return text, notes, len(drafts)
+
+
+def test_wrong_side_check():
+    assert side_check_run(["Men"]) == ("draft 1", [], 1)  # right side: one check is enough
+    assert side_check_run(["Women", "Men"]) == ("draft 1", [], 1)  # answers disagree: doubt passes the turn
+    text, notes, n = side_check_run(["Women", "Women", "Men"])
+    assert (text, n) == ("draft 2", 2) and notes[0].startswith("Retried")
+    text, notes, n = side_check_run(["Women"] * 4)
+    assert (text, n) == ("draft 2", 2) and notes[0].startswith("Wrong side")  # kept after one retry, but flagged
+    assert side_check_run(["?"])[1] == []  # unreadable answer is doubt, not guilt
+    text, notes, n = side_check_run([debate.LLMError("boom")])
+    assert text == "draft 1" and notes == ["Side not fully checked: boom"]
+    for reply, want in (("ANSWER: Men", "Men"), ("ANSWER:\n**women**.", "Women"), ("Women", None), ("ANSWER: both Men and Women", None)):
+        assert debate.parse_side(reply, "Men", "Women") == want, reply
+    assert debate.parse_side("ANSWER: Illegal", "Legal", "Illegal") == "Illegal"
+    assert debate.parse_side("ANSWER: do not ban", "ban", "do not ban") == "do not ban"
+    assert debate.parse_side("ANSWER: ban, or do not ban", "ban", "do not ban") is None
+    assert debate.parse_side("ANSWER: C++", "C++", "C") == "C++"
+
+
+def test_rejected_draft_is_never_seen():
+    seen, checks = [], iter(["B1", "B1", "A1", "B1", "A1", "B1"])
+
+    def ask(system, messages, max_tokens, model=None):
+        if system == debate.CHECK_SYSTEM:
+            return f"ANSWER: {next(checks)}"
+        seen.append(str(messages))
+        return f"speech-{len(seen)}."
+    t = debate.debate("T?", "A1", "B1", 2, ask=ask, show=lambda *_: None, models={"CHECK": "chk"})
+    assert [x["speaker"] for x in t] == ["PRO", "CON"] * 2 + ["JUDGE"]  # turn order unchanged by the retry
+    assert t[0]["text"] == "speech-2." and not any("speech-1." in s for s in seen)
+    assert not any("Retried" in s for s in seen)  # notes never reach a model either
+
+
 def test_notes_reach_transcript_and_ui():
     bad = verdict((4, 3, 4), (4, 4, 4), "PRO")
-    t = [{"speaker": "PRO", "round": 1, "stage": "Opening", "text": "猫"},
-         {"speaker": "JUDGE", "round": 1, "stage": "Verdict", "text": bad}]
-    with tempfile.TemporaryDirectory() as d:
-        body = debate.save("T?", "A", "B", t, out_dir=d).read_text(encoding="utf-8")
-    assert "Language slip" in body and "favour the other side" in body
     original, events = debate.mock_reply, []
     debate.mock_reply = lambda system, messages: bad if "JUDGE" in system else "猫"
     try:
         ui.run(ui.read_config({"topic": "T?", "pro": "A", "con": "B", "rounds": 1, "demo": True}), events.append)
     finally:
         debate.mock_reply = original
-    assert "Language slip" in events[1]["note"] and "favour" in events[-1]["note"]
+    assert "Language slip" in events[1]["notes"][0] and "favour" in events[-1]["note"]
+    with tempfile.TemporaryDirectory() as d:
+        body = debate.save("T?", "A", "B", [e for e in events if e["type"] == "turn"], out_dir=d).read_text(encoding="utf-8")
+    assert "Language slip" in body and "favour the other side" in body
 
 
 if __name__ == "__main__":

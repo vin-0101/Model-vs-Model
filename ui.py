@@ -18,32 +18,17 @@ HERE = Path(__file__).resolve().parent
 LOCK = threading.Lock()  # one debate at a time: local models share one GPU
 
 
-def watch(order, models, send, ask):
-    # WHY wrap ask(): the orchestrator already calls ask() once per turn in a fixed order, so the
-    # UI can announce "X is thinking" and "X said" from the outside, without changing debate().
-    turns = iter(order)
-
-    def watched(system, messages, max_tokens, model=None):
-        speaker, r, stage = next(turns)
-        info = {"speaker": speaker, "round": r, "stage": stage, "model": models[speaker]}
-        send({"type": "thinking", **info})  # raises if the browser left, which ends the debate
-        text = ask(system, messages, max_tokens, model)
-        send({"type": "turn", **info, "text": text, "note": debate.language_note(text, system)})
-        return text
-    return watched
-
-
 def run(cfg, send):
-    rounds, models, demo = cfg["rounds"], cfg["models"], cfg["demo"]
-    order = [(s, r, debate.stage_name(r, rounds)) for r in range(1, rounds + 1) for s in ("PRO", "CON")]
-    order.append(("JUDGE", rounds, "Verdict"))
+    # WHY emit: debate() reports its own progress, so this file never needs to know the turn order.
+    models, demo = cfg["models"], cfg["demo"]
 
     def demo_ask(system, messages, max_tokens, model=None):
         time.sleep(0.6)
         return debate.mock_reply(system, messages)
 
-    ask = watch(order, models, send, demo_ask if demo else debate.llm)
-    t = debate.debate(cfg["topic"], cfg["pro"], cfg["con"], rounds, ask=ask, show=lambda *_: None, models=models)
+    # send() raises if the browser has left, which ends the debate.
+    t = debate.debate(cfg["topic"], cfg["pro"], cfg["con"], cfg["rounds"], ask=demo_ask if demo else debate.llm,
+                      show=lambda *_: None, models=models, emit=send)
     path = None if demo else debate.save(cfg["topic"], cfg["pro"], cfg["con"], t, out_dir=HERE / "transcripts")
     verdict = t[-1]["text"]
     send({"type": "done", "winner": debate.parse_winner(verdict), "scores": debate.parse_scores(verdict),
@@ -67,6 +52,8 @@ def read_config(d):
     cfg["models"] = {s: "demo" if cfg["demo"] else str(picked.get(s) or "") for s in ("PRO", "CON", "JUDGE")}
     if not all(cfg["models"].values()):
         raise ValueError("Pick a model for both debaters and the judge.")
+    if picked.get("CHECK") and not cfg["demo"]:  # optional: checks that debaters argue their own side
+        cfg["models"]["CHECK"] = str(picked["CHECK"])
     return cfg
 
 

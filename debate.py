@@ -118,14 +118,79 @@ def as_text(transcript):
     return "\n\n".join(f"[{t['speaker']} r{t['round']} {t['stage']}]\n{t['text']}" for t in transcript)
 
 
-def debate(topic, pro, con, rounds, ask=llm, show=print, models=None):
+CHECK_SYSTEM = (
+    "You are a debate referee. Ignore what is true, and ignore words the speech quotes from its opponent. "
+    "First write 'CLAIM:' and one sentence: how the speech itself answers the question. Then, on the last line, "
+    "write 'ANSWER:' followed by the exact wording of the one option that matches that claim.")
+
+
+def parse_side(reply, a, b):
+    """Which of the two positions the checker's ANSWER names, or None if it's unclear."""
+    if "ANSWER" not in reply:
+        return None
+    last = reply.rsplit("ANSWER", 1)[1].lower()
+    hits = [x for x in (a, b) if re.search(rf"(?<!\w){re.escape(x.lower())}(?!\w)", last)]
+    if len(hits) == 2:  # "ban" also matches inside "do not ban": keep the longer, more specific one
+        hits = [x for x, y in ((a, b), (b, a)) if y.lower() in x.lower() and x.lower() != y.lower()
+                and not re.search(rf"(?<!\w){re.escape(y.lower())}(?!\w)", last.replace(x.lower(), " "))]
+    return hits[0] if len(hits) == 1 else None
+
+
+def ask_side(ask, model, topic, a, b, text):
+    # WHY names, not letters: small models often reasoned correctly, then wrote the wrong letter.
+    out = ask(CHECK_SYSTEM, [{"role": "user", "content":
+              f"Question: {topic}\nOptions:\n- {a}\n- {b}\n\nSpeech:\n{text}\n\nWhich option does the speech support?"}], 200, model)
+    return parse_side(out, a, b)
+
+
+def wrong_side(ask, model, topic, mine, theirs, text):
+    # WHY ask twice with the order swapped: small models favour an option by its position, so one
+    # answer is unreliable. Only two matching "other side" answers count; any doubt passes the turn.
+    return (ask_side(ask, model, topic, mine, theirs, text) == theirs
+            and ask_side(ask, model, topic, theirs, mine, text) == theirs)
+
+
+def take_turn(ask, system, messages, topic, mine, theirs, models, me, progress):
+    """One debater turn: speak, check the side, retry once if wrong. Returns (text, notes)."""
+    checker, notes = models.get("CHECK"), []
+    text = ask(system, messages, 200, models.get(me))
+    try:
+        if checker:
+            progress("checking")
+            if wrong_side(ask, checker, topic, mine, theirs, text):
+                # The rejected draft never enters the transcript, so no other agent ever sees it.
+                progress("retrying")
+                text = ask(system, messages + [{"role": "user", "content": (
+                    f"Your draft was rejected because it supported {theirs}. You argue for {mine}. "
+                    f"Write a new speech that clearly says why the answer is {mine}. English only, max 80 words.")}],
+                    200, models.get(me))
+                progress("checking")
+                notes.append("Wrong side: the checker thinks this argues for the other side, even after a retry."
+                             if wrong_side(ask, checker, topic, mine, theirs, text)
+                             else "Retried: the checker thought the first draft argued for the other side.")
+    except LLMError as e:
+        notes.append(f"Side not fully checked: {e}")  # a checker problem shouldn't end the debate
+    return text, notes
+
+
+def debate(topic, pro, con, rounds, ask=llm, show=print, models=None, emit=lambda event: None):
     # WHY plain Python: the orchestrator alone decides who speaks and when; no model is asked.
     # Turn order is therefore deterministic, testable, and can't be hijacked by a model's output.
     # `ask` and `show` are parameters so tests can swap in a fake model and silence printing.
     # `models` maps "PRO"/"CON"/"JUDGE" to a model name; any missing key uses the LLM_MODEL default.
+    # models["CHECK"] turns on the wrong-side check (no key, no check). `emit` gets live progress for a UI.
     models = models or {}
     transcript = []
     positions = {"PRO": (pro, con), "CON": (con, pro)}
+
+    def record(entry, notes):
+        transcript.append({**entry, "notes": notes})
+        tag = "JUDGE" if entry["speaker"] == "JUDGE" else f"{entry['speaker']} r{entry['round']}"
+        show(f"\n[{tag}] {entry['text']}")
+        for note in notes:
+            show(f"[NOTE {tag}] {note}")
+        emit({"type": "turn", **entry, "notes": notes})
+
     for r in range(1, rounds + 1):
         stage = stage_name(r, rounds)
         for me in ("PRO", "CON"):
@@ -135,14 +200,20 @@ def debate(topic, pro, con, rounds, ask=llm, show=print, models=None):
             messages = render(transcript, me) + [{"role": "user", "content": (
                 f"Round {r} of {rounds}: give your {stage}. Remember: you are {me} and you argue for "
                 f"{mine}, never for {theirs}. Reply in English only, max 80 words.")}]
-            text = ask(debater_system(topic, me, mine, theirs), messages, 200, models.get(me))
-            transcript.append({"speaker": me, "round": r, "stage": stage, "text": text, "model": models.get(me)})
-            show(f"\n[{me} r{r}] {text}")
+            system = debater_system(topic, me, mine, theirs)
+            info = {"speaker": me, "round": r, "stage": stage, "model": models.get(me)}
+
+            def progress(kind, info=info):
+                emit({"type": kind, **info})
+            progress("thinking")
+            text, notes = take_turn(ask, system, messages, topic, mine, theirs, models, me, progress)
+            slip = language_note(text, system)
+            record({**info, "text": text}, notes + ([slip] if slip else []))
     brief = f"Question: {topic}\nPRO argues for {pro}; CON argues for {con}.\n\nTranscript:\n\n{as_text(transcript)}"
+    info = {"speaker": "JUDGE", "round": rounds, "stage": "Verdict", "model": models.get("JUDGE")}
+    emit({"type": "thinking", **info})
     verdict = ask(JUDGE_SYSTEM, [{"role": "user", "content": brief}], 400, models.get("JUDGE"))
-    transcript.append({"speaker": "JUDGE", "round": rounds, "stage": "Verdict", "text": verdict,
-                       "model": models.get("JUDGE")})
-    show(f"\n[JUDGE] {verdict}")
+    record({**info, "text": verdict}, [n for n in (language_note(verdict, f"{topic} {pro} {con}"), score_note(verdict)) if n])
     return transcript
 
 
@@ -183,9 +254,8 @@ def save(topic, pro, con, transcript, out_dir="transcripts", name=None):
         head = "Judge verdict" if t["speaker"] == "JUDGE" else f"{t['speaker']} r{t['round']} ({t['stage']})"
         model = f" [{t['model']}]" if t.get("model") else ""
         lines += [f"## {head}{model}", "", t["text"], ""]
-        note = language_note(t["text"], f"{topic} {pro} {con}")
-        notes = [note, score_note(t["text"]) if t["speaker"] == "JUDGE" else None]
-        lines += [x for n in notes if n for x in (f"> **Note:** {n}", "")]
+        for note in t.get("notes", []):
+            lines += [f"> **Note:** {note}", ""]
     path.write_text("\n".join(lines), encoding="utf-8")
     return path
 
@@ -211,6 +281,8 @@ def main(argv=None):
     p.add_argument("--mock", action="store_true", help="use canned fake replies (no API calls)")
     for role in ("pro", "con", "judge"):
         p.add_argument(f"--{role}-model", help=f"model for the {role.upper()} agent (default: LLM_MODEL)")
+    p.add_argument("--check-model", help="model that checks each debater argues its own side, or 'off' "
+                                         "(default: LLM_MODEL, else llama3.1)")
     args = p.parse_args(argv)
     if args.rounds < 1:
         p.error("--rounds must be at least 1")
@@ -228,6 +300,9 @@ def main(argv=None):
           f"CON={args.con} [{args.con_model or 'default'}]  JUDGE=[{judge or 'default'}]  rounds={args.rounds}")
     try:
         models = {"PRO": args.pro_model, "CON": args.con_model, "JUDGE": judge}
+        checker = args.check_model or os.environ.get("LLM_MODEL") or "llama3.1"
+        if not MOCK and checker != "off":
+            models["CHECK"] = checker
         transcript = debate(args.topic, args.pro, args.con, args.rounds, show=show_color, models=models)
         path = save(args.topic, args.pro, args.con, transcript)
     except LLMError as e:
@@ -236,13 +311,6 @@ def main(argv=None):
         sys.exit(f"Error: could not write transcript: {e}")
     except KeyboardInterrupt:
         sys.exit("Interrupted.")
-    for t in transcript:
-        note = language_note(t["text"], f"{args.topic} {args.pro} {args.con}")
-        if note:
-            print(f"\n[NOTE {t['speaker']} r{t['round']}] {note}")
-    note = score_note(transcript[-1]["text"])
-    if note:
-        print(f"\n[NOTE] {note}")
     print(f"\nTranscript saved to {path}")
 
 

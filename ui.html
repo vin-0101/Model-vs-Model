@@ -78,6 +78,7 @@ th{font-weight:400;color:var(--dim)}
  </div>
  <div class="row">
   <label>Judge<select id="JUDGE"></select></label>
+  <label>Side checker<select id="CHECK"></select></label>
   <label>Rounds<select id="rounds"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
   <label class="check"><input type="checkbox" id="demo">Demo mode (fake replies, nothing saved)</label>
  </div>
@@ -141,6 +142,9 @@ async function loadModels() {
       const want = ["qwen2.5:7b", "llama3.1:latest", "llama2:latest"][i];
       $(id).value = models.includes(want) ? want : models[i % models.length];
     }
+    const off = el("option", "", "Off"); off.value = "";
+    $("CHECK").replaceChildren(...models.map(m => { const o = el("option", "", m); o.value = m; return o; }), off);
+    $("CHECK").value = models.includes("llama3.1:latest") ? "llama3.1:latest" : "";
     bias();
   } catch (e) { $("msg").textContent = e.message + " You can still use demo mode."; }
 }
@@ -164,7 +168,7 @@ async function speak(ev) {
   }
   body.textContent = ev.text;
   box.classList.remove("typing");
-  if (ev.note) box.append(el("div", "note", ev.note));
+  for (const n of ev.notes) box.append(el("div", "note", n));
   follow();
 }
 
@@ -231,6 +235,8 @@ async function start(cfg) {
       live(ev.speaker);
       $("now").textContent = ev.speaker === "JUDGE" ? `${ev.model} is deciding the winner...` : `${ev.model} is thinking...`;
     }
+    if (ev.type === "checking") $("now").textContent = `Checking that ${ev.model} argued its own side...`;
+    if (ev.type === "retrying") $("now").textContent = `${ev.model} argued the wrong side! Trying again...`;
     if (ev.type === "turn") { $("now").textContent = `${ev.model} has the floor`; await speak(ev); }
     if (ev.type === "done") { ended = true; finish(ev, cfg); }
     if (ev.type === "error") { ended = true; $("msg").textContent = ev.text; }
@@ -263,7 +269,7 @@ async function start(cfg) {
 $("setup").onsubmit = e => {
   e.preventDefault();
   start({topic: $("topic").value, pro: $("pro").value, con: $("con").value, rounds: +$("rounds").value,
-    demo: $("demo").checked, models: {PRO: $("PRO").value, CON: $("CON").value, JUDGE: $("JUDGE").value}});
+    demo: $("demo").checked, models: {PRO: $("PRO").value, CON: $("CON").value, JUDGE: $("JUDGE").value, CHECK: $("CHECK").value}});
 };
 $("stop").onclick = () => ctl.abort();
 $("skip").onclick = () => { fast = true; };

@@ -64,6 +64,9 @@ packages needed. There's a demo mode for trying it without any models.
 - `--pro-model` / `--con-model` / `--judge-model`: which model plays each role. Run `ollama list`
   to see what you have. If you skip `--judge-model`, the CON model judges, which is a bit like
   letting a player referee their own match.
+- `--check-model`: a model that checks each debater is arguing its own side (default `llama3.1`,
+  or `LLM_MODEL` if set; `off` to skip). Clear offenders get one do-over. It makes debates slower,
+  and it is a model too, so it can be wrong.
 - `--rounds N`: how many rounds (default 3). Round 1 is the Opening, the last is the Closing,
   and everything in between is a Rebuttal.
 - `--mock`: canned fake replies with no models called, handy for testing.
