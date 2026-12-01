@@ -145,4 +145,5 @@ Chinese check lives there, so it covers every agent. The actual request is made 
 so changing provider means editing a single function.
 
 No agent frameworks are used: it's plain Python plus the `openai` client library, which
-also talks to Ollama. Run the tests with `python tests.py`.
+also talks to Ollama. Run the tests with `python tests.py`
+(no models needed).
