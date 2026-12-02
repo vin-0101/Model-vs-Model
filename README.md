@@ -147,3 +147,5 @@ so changing provider means editing a single function.
 No agent frameworks are used: it's plain Python plus the `openai` client library, which
 also talks to Ollama. Run the tests with `python tests.py`
 (no models needed).
+
+<!-- Just for daily committing: 2026-12-02 -->
