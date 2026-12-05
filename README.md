@@ -148,4 +148,4 @@ No agent frameworks are used: it's plain Python plus the `openai` client library
 also talks to Ollama. Run the tests with `python tests.py`
 (no models needed).
 
-<!-- Daily commit: 2026-12-04 -->
+<!-- Daily commit: 2026-12-05 -->
